@@ -1,0 +1,13 @@
+# Stock Keycloak image with the release JAR mounted. Configure a realm with
+# examples/configure-realm.sh once it is running.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.2.5
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./providers/keycloak-legal-acceptance-0.1.0.jar:/opt/keycloak/providers/keycloak-legal-acceptance.jar:ro
