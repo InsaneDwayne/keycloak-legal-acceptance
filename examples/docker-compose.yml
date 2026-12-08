@@ -10,4 +10,4 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - ./providers/keycloak-legal-acceptance-0.1.0.jar:/opt/keycloak/providers/keycloak-legal-acceptance.jar:ro
+      - ./providers/keycloak-legal-acceptance-0.2.0.jar:/opt/keycloak/providers/keycloak-legal-acceptance.jar:ro

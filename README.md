@@ -42,7 +42,7 @@ and put it into `/opt/keycloak/providers/`. For example, with Docker:
 ```dockerfile
 FROM quay.io/keycloak/keycloak:26.2.5
 ADD --chmod=644 --checksum=sha256:<sha> \
-  https://github.com/InsaneDwayne/keycloak-legal-acceptance/releases/download/v0.1.0/keycloak-legal-acceptance-0.1.0.jar \
+  https://github.com/InsaneDwayne/keycloak-legal-acceptance/releases/download/v0.2.0/keycloak-legal-acceptance-0.2.0.jar \
   /opt/keycloak/providers/
 ```
 
