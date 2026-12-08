@@ -6,9 +6,11 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 import jakarta.ws.rs.core.MultivaluedMap;
 
@@ -17,6 +19,7 @@ import org.keycloak.authentication.RequiredActionContext;
 import org.keycloak.authentication.RequiredActionProvider;
 import org.keycloak.common.util.Time;
 import org.keycloak.events.EventBuilder;
+import org.keycloak.models.Constants;
 import org.keycloak.models.UserModel;
 
 import io.github.insanedwayne.keycloak.legalacceptance.LegalAcceptanceRules.Change;
@@ -30,6 +33,11 @@ import io.github.insanedwayne.keycloak.legalacceptance.LegalAcceptanceRules.Pend
  * <p>Unlike Keycloak's {@code TERMS_AND_CONDITIONS}, declining doesn't fail the
  * sign-in: it is recorded and the sign-in continues. The application decides
  * what a user who declined may do.
+ *
+ * <p>A version that doesn't apply yet (the upcoming one) can be accepted
+ * ahead of its date, never declined: from the application at any time, at
+ * sign-in only within the document's announcement window, with "Later"
+ * instead of "Decline".
  */
 public class LegalAcceptanceRequiredAction implements RequiredActionProvider {
 
@@ -38,10 +46,17 @@ public class LegalAcceptanceRequiredAction implements RequiredActionProvider {
     static final String FORM_DECISION = "decision";
     static final String FORM_DOCUMENT = "document";
     static final String FORM_VERSION = "version";
+    /** The {@code decision} to put off an upcoming version until the next sign-in. Records nothing. */
+    static final String FORM_LATER = "later";
 
     static final String EVENT_DOCUMENT = "legal_document";
     static final String EVENT_VERSION = "legal_version";
     static final String EVENT_DECISION = "legal_decision";
+    /** {@value #EVENT_DECISION} when the user chose "Later"; nothing is recorded on the user. */
+    static final String EVENT_POSTPONED = "postponed";
+
+    /** Auth session note: ids of the documents put off with "Later" in this sign-in, comma-separated. */
+    static final String POSTPONED_NOTE = "legal-acceptance.postponed";
 
     private final LegalAcceptanceRequiredActionFactory factory;
 
@@ -57,14 +72,19 @@ public class LegalAcceptanceRequiredAction implements RequiredActionProvider {
     @Override
     public void evaluateTriggers(RequiredActionContext context) {
         UserModel user = context.getUser();
-        if (LegalAcceptanceRules.toPrompt(config(context), today(), user::getFirstAttribute).isPresent()) {
+        // Keycloak evaluates the triggers again after each required action
+        // completes. A document put off with "Later" must not add the action
+        // back in the same sign-in, or the user would be sent round in a loop.
+        if (LegalAcceptanceRules.toPrompt(config(context), today(), user::getFirstAttribute, postponed(context))
+                .isPresent()) {
             user.addRequiredAction(LegalAcceptanceRequiredActionFactory.ID);
         }
     }
 
     @Override
     public void requiredActionChallenge(RequiredActionContext context) {
-        Optional<Pending> pending = LegalAcceptanceRules.toShow(config(context), today(), context.getUser()::getFirstAttribute);
+        Optional<Pending> pending = LegalAcceptanceRules.toShow(config(context), today(),
+                context.getUser()::getFirstAttribute, isAppInitiated(context), postponed(context));
         if (pending.isEmpty()) {
             // Nothing left to decide, e.g. the configuration changed since the action was added.
             context.success();
@@ -80,25 +100,38 @@ public class LegalAcceptanceRequiredAction implements RequiredActionProvider {
         UserModel user = context.getUser();
         MultivaluedMap<String, String> form = context.getHttpRequest().getDecodedFormParameters();
 
-        Optional<Decision> decision = Decision.fromFormValue(form.getFirst(FORM_DECISION));
+        String formDecision = form.getFirst(FORM_DECISION);
+        Optional<Decision> decision = Decision.fromFormValue(formDecision);
+        boolean later = FORM_LATER.equals(formDecision);
         String documentId = form.getFirst(FORM_DOCUMENT);
         String version = form.getFirst(FORM_VERSION);
         Optional<LegalDocument> document = config.documents().stream()
                 .filter(candidate -> candidate.id().equals(documentId))
                 .findFirst();
 
-        // Only record a decision on the version that is in effect now. If the
-        // form is stale (another version took effect since it was shown) or
-        // incomplete, show the current state again.
-        if (decision.isEmpty() || document.isEmpty()
-                || !document.get().versions().effective(today).map(v -> v.equals(version)).orElse(false)) {
+        // Only act on the version in effect now (accept or decline) or on the
+        // upcoming version the user may accept ahead (accept, or "Later" at
+        // sign-in). If the form is stale (another version took effect since it
+        // was shown), incomplete, or declines a version that doesn't apply
+        // yet, show the current state again.
+        boolean effective = document.isPresent() && version != null
+                && document.get().versions().effective(today).map(version::equals).orElse(false);
+        boolean upcoming = document.isPresent() && version != null
+                && LegalAcceptanceRules.acceptableAhead(document.get(), today,
+                        user.getFirstAttribute(document.get().acceptedAttribute()))
+                        .map(version::equals).orElse(false);
+        if (effective && decision.isPresent()
+                || upcoming && decision.filter(Decision.ACCEPTED::equals).isPresent()) {
+            record(context, document.get(), version, decision.get());
+        } else if (upcoming && later && !isAppInitiated(context)) {
+            postpone(context, document.get(), version);
+        } else {
             requiredActionChallenge(context);
             return;
         }
 
-        record(context, document.get(), version, decision.get());
-
-        Optional<Pending> next = LegalAcceptanceRules.toPrompt(config, today, user::getFirstAttribute);
+        Optional<Pending> next = LegalAcceptanceRules.toPrompt(config, today, user::getFirstAttribute,
+                postponed(context));
         if (next.isPresent()) {
             // Keycloak logs the required action's event once, on success. With
             // more documents to go, log this decision now.
@@ -132,6 +165,34 @@ public class LegalAcceptanceRequiredAction implements RequiredActionProvider {
                 .detail(EVENT_DECISION, decision.value());
     }
 
+    /** "Later": nothing is recorded on the user; the document isn't asked again in this sign-in. */
+    private static void postpone(RequiredActionContext context, LegalDocument document, String version) {
+        Set<String> postponed = new LinkedHashSet<>(postponed(context));
+        postponed.add(document.id());
+        context.getAuthenticationSession().setAuthNote(POSTPONED_NOTE, String.join(",", postponed));
+        context.getEvent()
+                .detail(EVENT_DOCUMENT, document.id())
+                .detail(EVENT_VERSION, version)
+                .detail(EVENT_DECISION, EVENT_POSTPONED);
+    }
+
+    private static Set<String> postponed(RequiredActionContext context) {
+        if (context.getAuthenticationSession() == null) {
+            return Set.of();
+        }
+        String note = context.getAuthenticationSession().getAuthNote(POSTPONED_NOTE);
+        return note == null || note.isEmpty() ? Set.of() : Set.of(note.split(","));
+    }
+
+    /**
+     * Whether the application started the action ({@code kc_action}). Keycloak
+     * marks it with this note, which also sets the template's
+     * {@code isAppInitiatedAction}.
+     */
+    private static boolean isAppInitiated(RequiredActionContext context) {
+        return context.getAuthenticationSession().getClientNote(Constants.KC_ACTION_EXECUTING) != null;
+    }
+
     private static void setOrRemove(UserModel user, String attribute, String value) {
         if (value == null) {
             if (user.getFirstAttribute(attribute) != null) {
@@ -154,6 +215,7 @@ public class LegalAcceptanceRequiredAction implements RequiredActionProvider {
                 .setAttribute("documentUrl", pending.document().url(pending.version()))
                 .setAttribute("privacyUrl", config.privacyUrl())
                 .setAttribute("isUpdate", pending.isUpdate())
+                .setAttribute("isUpcoming", pending.isUpcoming())
                 .createForm(TEMPLATE));
     }
 
