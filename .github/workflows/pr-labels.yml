@@ -5,6 +5,7 @@
 # on public repositories by default. PRs from branches of this repository get
 # a token that can write labels. PRs from forks get a read-only token, so they
 # are not autolabelled: add the label by hand, which reruns the check.
+# Dependabot PRs get a read-only token too; dependabot.yml labels them.
 name: PR labels
 
 on:
@@ -23,6 +24,7 @@ jobs:
     if: >-
       contains(fromJSON('["opened", "reopened", "synchronize"]'), github.event.action)
       && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
