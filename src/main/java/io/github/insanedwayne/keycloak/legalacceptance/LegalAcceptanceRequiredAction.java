@@ -72,7 +72,11 @@ public class LegalAcceptanceRequiredAction implements RequiredActionProvider {
     @Override
     public void evaluateTriggers(RequiredActionContext context) {
         UserModel user = context.getUser();
-        if (LegalAcceptanceRules.toPrompt(config(context), today(), user::getFirstAttribute).isPresent()) {
+        // Keycloak evaluates the triggers again after each required action
+        // completes. A document put off with "Later" must not add the action
+        // back in the same sign-in, or the user would be sent round in a loop.
+        if (LegalAcceptanceRules.toPrompt(config(context), today(), user::getFirstAttribute, postponed(context))
+                .isPresent()) {
             user.addRequiredAction(LegalAcceptanceRequiredActionFactory.ID);
         }
     }
@@ -173,6 +177,9 @@ public class LegalAcceptanceRequiredAction implements RequiredActionProvider {
     }
 
     private static Set<String> postponed(RequiredActionContext context) {
+        if (context.getAuthenticationSession() == null) {
+            return Set.of();
+        }
         String note = context.getAuthenticationSession().getAuthNote(POSTPONED_NOTE);
         return note == null || note.isEmpty() ? Set.of() : Set.of(note.split(","));
     }
