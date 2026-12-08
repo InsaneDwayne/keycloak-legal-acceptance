@@ -5,20 +5,25 @@
 
   Attributes:
     documentId   the document to decide on, e.g. "terms"
-    version      its effective version, YYYY-MM-DD
+    version      the version offered, YYYY-MM-DD: the effective one, or the
+                 upcoming one if isUpcoming
     versionDate  the version as a date in the page's language
     documentUrl  link to exactly that version
     privacyUrl   link to the privacy policy (optional)
     isUpdate     the user accepted an older version before
+    isUpcoming   the version takes effect on versionDate, in the future: it
+                 can be accepted ahead or put off, not declined
 
   Messages are looked up per document: legalAcceptance.<documentId>.title,
-  .introNew, .introUpdate ({0} = versionDate), .link ({0} = versionDate) and
-  .declineHint. A new document only needs these keys.
+  .introNew, .introUpdate ({0} = versionDate), .introUpcoming
+  ({0} = versionDate), .link ({0} = versionDate) and .declineHint. A new
+  document only needs these keys.
 
-  The form posts decision=accept|decline plus the document and version shown,
-  so a decision always refers to the version the user saw. When the
+  The form posts decision=accept|decline|later plus the document and version
+  shown, so a decision always refers to the version the user saw. When the
   application started the action (kc_action), the user can cancel instead of
-  declining.
+  declining. An upcoming version offers "Later" instead of declining at
+  sign-in; "later" records nothing.
 -->
 <#import "template.ftl" as layout>
 <@layout.registrationLayout displayMessage=false; section>
@@ -29,7 +34,7 @@
     <#elseif section = "form">
     <div id="kc-legal-acceptance" class="${properties.kcContentWrapperClass!}">
         <p id="kc-legal-acceptance-intro">
-            <#if isUpdate>${msg(prefix + "introUpdate", versionDate)}<#else>${msg(prefix + "introNew")}</#if>
+            <#if isUpcoming>${msg(prefix + "introUpcoming", versionDate)}<#elseif isUpdate>${msg(prefix + "introUpdate", versionDate)}<#else>${msg(prefix + "introNew")}</#if>
         </p>
         <ul id="kc-legal-acceptance-links">
             <li>
@@ -41,7 +46,7 @@
             </li>
             </#if>
         </ul>
-        <#if !isAppInitiatedAction??>
+        <#if !isAppInitiatedAction?? && !isUpcoming>
         <p id="kc-legal-acceptance-decline-hint">${msg(prefix + "declineHint")}</p>
         </#if>
     </div>
@@ -55,6 +60,9 @@
                 <#if isAppInitiatedAction??>
                 <button id="kc-cancel" type="submit" name="cancel-aia" value="true"
                         class="${properties.kcButtonClass!} ${properties.kcButtonDefaultClass!} ${properties.kcButtonBlockClass!} ${properties.kcButtonLargeClass!}">${msg("doCancel")}</button>
+                <#elseif isUpcoming>
+                <button id="kc-later" type="submit" name="decision" value="later"
+                        class="${properties.kcButtonClass!} ${properties.kcButtonDefaultClass!} ${properties.kcButtonBlockClass!} ${properties.kcButtonLargeClass!}">${msg("legalAcceptance.later")}</button>
                 <#else>
                 <button id="kc-decline" type="submit" name="decision" value="decline"
                         class="${properties.kcButtonClass!} ${properties.kcButtonDefaultClass!} ${properties.kcButtonBlockClass!} ${properties.kcButtonLargeClass!}">${msg("legalAcceptance.decline")}</button>

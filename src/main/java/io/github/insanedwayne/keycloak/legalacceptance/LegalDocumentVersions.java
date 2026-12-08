@@ -90,6 +90,18 @@ public final class LegalDocumentVersions {
         return Optional.ofNullable(effective).map(LocalDate::toString);
     }
 
+    /**
+     * The next version to take effect after {@code today}: the oldest one
+     * whose date is after {@code today}. Empty if no version is in the future.
+     * Callers pass the current date in UTC.
+     */
+    public Optional<String> upcoming(LocalDate today) {
+        return versions.stream()
+                .filter(version -> version.isAfter(today))
+                .findFirst()
+                .map(LocalDate::toString);
+    }
+
     /** All versions, oldest first, as {@code YYYY-MM-DD}. */
     public List<String> all() {
         return versions.stream().map(LocalDate::toString).toList();

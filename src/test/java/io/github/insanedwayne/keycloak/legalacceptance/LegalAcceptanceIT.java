@@ -247,6 +247,103 @@ class LegalAcceptanceIT {
         assertNull(attributes(user).get("legal_terms_history"));
     }
 
+    /**
+     * Scenario 7: the application offers the upcoming version to a user who
+     * accepted the effective one; without an announcement window, sign-in
+     * doesn't ask early.
+     */
+    @Test
+    void applicationInitiatedActionAcceptsTheUpcomingVersion() {
+        useVersions(YESTERDAY);
+        String user = createUser();
+        assertSignedIn(signInAndDecide(user, "accept"));
+
+        useVersions(YESTERDAY + "," + TOMORROW);
+        Browser browser = browser();
+        assertSignedIn(signIn(browser, user, "en"));
+
+        // Cancelling records nothing.
+        Browser.Page page = browser.get(authUrl("en") + "&kc_action=" + LegalAcceptanceRequiredActionFactory.ID);
+        assertLegalPage(page, TOMORROW);
+        assertTrue(page.contains("takes effect on"), "intro for upcoming versions");
+        assertTrue(page.contains("https://app.example/legal/terms?version=" + TOMORROW), "link to the upcoming version");
+        assertTrue(page.contains("id=\"kc-cancel\""), "cancel button");
+        assertFalse(page.contains("id=\"kc-decline\""), "no decline button");
+        assertFalse(page.contains("id=\"kc-later\""), "no later button");
+        assertSignedIn(browser.post(page.formAction("kc-legal-acceptance-form"), Browser.form("cancel-aia", "true")));
+        assertEquals(1, attributes(user).get("legal_terms_history").size());
+
+        page = browser.get(authUrl("en") + "&kc_action=" + LegalAcceptanceRequiredActionFactory.ID);
+        assertLegalPage(page, TOMORROW);
+        assertSignedIn(decide(browser, page, "accept"));
+
+        Map<String, List<String>> attributes = attributes(user);
+        assertEquals(List.of(TOMORROW), attributes.get("legal_terms_accepted_version"));
+        assertEquals(List.of(Decision.ACCEPTED, Decision.ACCEPTED), decisions(attributes));
+        assertEquals(TOMORROW, HistoryEntry.parse(attributes.get("legal_terms_history").get(1)).orElseThrow().version());
+        assertEventDetails(user, "accepted", TOMORROW);
+
+        // Nothing left to accept.
+        assertSignedIn(signIn(browser(), user, "en"));
+    }
+
+    /**
+     * Scenario 8: inside the announcement window, sign-in asks for the
+     * upcoming version with Accept and Later. Later records nothing and asks
+     * again at the next sign-in; declining ahead is refused.
+     */
+    @Test
+    void announcedVersionIsAskedAtSignInWithLater() {
+        useVersions(YESTERDAY);
+        String user = createUser();
+        assertSignedIn(signInAndDecide(user, "accept"));
+
+        useVersions(YESTERDAY + "," + TOMORROW, "7");
+        Browser browser = browser();
+        Browser.Page page = signIn(browser, user, "de");
+        assertLegalPage(page, TOMORROW);
+        assertTrue(page.contains("tritt eine neue Fassung"), "German intro for upcoming versions");
+        assertTrue(page.contains("id=\"kc-later\""), "later button");
+        assertFalse(page.contains("id=\"kc-decline\""), "no decline button");
+        assertFalse(page.contains("id=\"kc-legal-acceptance-decline-hint\""), "no decline hint");
+
+        // A forged decline of a version not in effect is not recorded.
+        Browser.Page refused = decide(browser, page, "decline");
+        assertLegalPage(refused, TOMORROW);
+        assertEquals(1, attributes(user).get("legal_terms_history").size());
+        assertNull(attributes(user).get("legal_terms_declined_version"));
+
+        assertSignedIn(decide(browser, refused, "later"));
+        Map<String, List<String>> attributes = attributes(user);
+        assertEquals(List.of(YESTERDAY), attributes.get("legal_terms_accepted_version"));
+        assertEquals(1, attributes.get("legal_terms_history").size());
+
+        // Asked again at the next sign-in; accepting ahead ends it.
+        browser = browser();
+        page = signIn(browser, user, "en");
+        assertLegalPage(page, TOMORROW);
+        assertSignedIn(decide(browser, page, "accept"));
+        assertEquals(List.of(TOMORROW), attributes(user).get("legal_terms_accepted_version"));
+        assertSignedIn(signIn(browser(), user, "en"));
+    }
+
+    /** Outside the announcement window, sign-in behaves as without one. */
+    @Test
+    void versionOutsideTheWindowIsNotAskedAtSignIn() {
+        useVersions(YESTERDAY);
+        String user = createUser();
+        assertSignedIn(signInAndDecide(user, "accept"));
+
+        useVersions(YESTERDAY + "," + TODAY.plusDays(10), "7");
+        assertSignedIn(signIn(browser(), user, "en"));
+
+        // A user who still owes the effective version is asked for that one, with Decline.
+        Browser browser = browser();
+        Browser.Page page = signIn(browser, createUser(), "en");
+        assertLegalPage(page, YESTERDAY);
+        assertTrue(page.contains("id=\"kc-decline\""), "decline button");
+    }
+
     /** Without documents, nobody is asked. */
     @Test
     void withoutDocumentsNobodyIsAsked() {
@@ -257,9 +354,15 @@ class LegalAcceptanceIT {
     // ---------------------------------------------------------------------
 
     private static void useVersions(String versions) {
+        useVersions(versions, "");
+    }
+
+    /** {@code announceDays} empty means the default, 0. */
+    private static void useVersions(String versions, String announceDays) {
         putConfig(Map.of(
                 "legalAcceptance.documents", "terms",
                 "legalAcceptance.terms.versions", versions,
+                "legalAcceptance.terms.announceDays", announceDays,
                 "legalAcceptance.terms.url", "https://app.example/legal/terms?version={version}",
                 "legalAcceptance.privacyUrl", "https://app.example/legal/privacy"));
     }

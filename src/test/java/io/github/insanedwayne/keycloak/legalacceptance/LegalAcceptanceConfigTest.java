@@ -29,6 +29,35 @@ class LegalAcceptanceConfigTest {
     }
 
     @Test
+    void announceDaysDefaultsToZero() {
+        LegalAcceptanceConfig config = LegalAcceptanceConfig.parse(Map.of(
+                "legalAcceptance.documents", "terms,dpa",
+                "legalAcceptance.terms.versions", "2026-09-01",
+                "legalAcceptance.terms.url", "https://app.example/terms",
+                "legalAcceptance.terms.announceDays", " 30 ",
+                "legalAcceptance.dpa.versions", "2026-09-01",
+                "legalAcceptance.dpa.url", "https://app.example/dpa"));
+        assertEquals(List.of(), config.problems());
+        assertEquals(30, config.documents().get(0).announceDays());
+        assertEquals(0, config.documents().get(1).announceDays());
+    }
+
+    @Test
+    void anInvalidAnnounceDaysOnlyTurnsOffAskingEarly() {
+        for (String days : List.of("-1", "two weeks", "1.5", "99999")) {
+            LegalAcceptanceConfig config = LegalAcceptanceConfig.parse(Map.of(
+                    "legalAcceptance.documents", "terms",
+                    "legalAcceptance.terms.versions", "2026-09-01",
+                    "legalAcceptance.terms.url", "https://app.example/terms",
+                    "legalAcceptance.terms.announceDays", days));
+            assertEquals(1, config.documents().size(), days);
+            assertEquals(0, config.documents().get(0).announceDays(), days);
+            assertEquals(1, config.problems().size(), days);
+            assertTrue(config.problems().get(0).startsWith("legalAcceptance.terms.announceDays"), days);
+        }
+    }
+
+    @Test
     void attributeNamesArePerDocument() {
         LegalDocument terms = new LegalDocument("terms", LegalDocumentVersions.parse("2026-09-01"), "https://a.example");
         assertEquals("legal_terms_accepted_version", terms.acceptedAttribute());

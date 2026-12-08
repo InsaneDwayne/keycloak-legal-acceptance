@@ -34,6 +34,16 @@ class LegalDocumentVersionsTest {
     }
 
     @Test
+    void theUpcomingVersionIsTheOldestFutureOne() {
+        LegalDocumentVersions three = LegalDocumentVersions.parse("2027-03-01,2026-09-01,2028-01-01");
+        assertEquals(Optional.of("2026-09-01"), three.upcoming(LocalDate.of(2026, 8, 31)));
+        assertEquals(Optional.of("2027-03-01"), three.upcoming(LocalDate.of(2026, 9, 1)));
+        assertEquals(Optional.of("2027-03-01"), three.upcoming(LocalDate.of(2027, 2, 28)));
+        assertEquals(Optional.of("2028-01-01"), three.upcoming(LocalDate.of(2027, 3, 1)));
+        assertEquals(Optional.empty(), three.upcoming(LocalDate.of(2028, 1, 1)));
+    }
+
+    @Test
     void inputOrderDoesNotMatter() {
         LegalDocumentVersions unsorted = LegalDocumentVersions.parse(" 2027-03-01 , 2025-01-01,2026-09-01,");
         assertEquals(List.of("2025-01-01", "2026-09-01", "2027-03-01"), unsorted.all());

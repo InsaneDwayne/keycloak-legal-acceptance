@@ -13,10 +13,11 @@ import java.util.regex.Pattern;
  * The configuration, read from realm attributes:
  *
  * <pre>
- * legalAcceptance.documents       = terms                 (comma-separated document ids)
- * legalAcceptance.terms.versions  = 2026-09-01,2027-03-01
- * legalAcceptance.terms.url       = https://app.example/legal/terms?version={version}
- * legalAcceptance.privacyUrl      = https://app.example/legal/privacy   (optional)
+ * legalAcceptance.documents          = terms                 (comma-separated document ids)
+ * legalAcceptance.terms.versions     = 2026-09-01,2027-03-01
+ * legalAcceptance.terms.url          = https://app.example/legal/terms?version={version}
+ * legalAcceptance.terms.announceDays = 30                              (optional, default 0)
+ * legalAcceptance.privacyUrl         = https://app.example/legal/privacy   (optional)
  * </pre>
  *
  * <p>Realm attributes rather than the required action's own config: Keycloak
@@ -25,7 +26,9 @@ import java.util.regex.Pattern;
  *
  * <p>A document with missing or invalid settings is left out and reported in
  * {@link #problems()}; the other documents still apply. A configuration error
- * therefore never prompts users for a document it can't show correctly.
+ * therefore never prompts users for a document it can't show correctly. An
+ * invalid {@code announceDays} is reported too, but only turns off asking
+ * early: the document itself still applies.
  *
  * @param documents the usable documents, in the order of {@code legalAcceptance.documents}
  * @param privacyUrl link to the privacy policy, or {@code null}
@@ -39,6 +42,8 @@ public record LegalAcceptanceConfig(List<LegalDocument> documents, String privac
 
     /** Document ids become part of user attribute names, so they are kept simple. */
     private static final Pattern DOCUMENT_ID = Pattern.compile("[a-z][a-z0-9]*(?:-[a-z0-9]+)*");
+
+    private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
 
     public static final LegalAcceptanceConfig EMPTY = new LegalAcceptanceConfig(List.of(), null, List.of());
 
@@ -55,6 +60,11 @@ public record LegalAcceptanceConfig(List<LegalDocument> documents, String privac
     /** {@code legalAcceptance.<id>.url} */
     public static String urlKey(String documentId) {
         return PREFIX + documentId + ".url";
+    }
+
+    /** {@code legalAcceptance.<id>.announceDays} */
+    public static String announceDaysKey(String documentId) {
+        return PREFIX + documentId + ".announceDays";
     }
 
     /**
@@ -90,7 +100,17 @@ public record LegalAcceptanceConfig(List<LegalDocument> documents, String privac
                 problems.add(urlKey(id) + ": " + urlProblem);
                 continue;
             }
-            documents.add(new LegalDocument(id, versions, url));
+            int announceDays = 0;
+            String days = blankToNull(attributes.get(announceDaysKey(id)));
+            if (days != null) {
+                if (DAYS.matcher(days).matches()) {
+                    announceDays = Integer.parseInt(days);
+                } else {
+                    problems.add(announceDaysKey(id) + ": '" + days
+                            + "' is not a number of days (0-9999); users are not asked early");
+                }
+            }
+            documents.add(new LegalDocument(id, versions, url, announceDays));
         }
         String privacyUrl = blankToNull(attributes.get(PRIVACY_URL));
         if (privacyUrl != null) {

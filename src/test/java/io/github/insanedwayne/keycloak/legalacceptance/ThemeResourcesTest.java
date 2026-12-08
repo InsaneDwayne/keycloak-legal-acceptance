@@ -19,9 +19,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** The messages the template needs exist in every shipped language. */
 class ThemeResourcesTest {
 
-    static final List<String> DOCUMENT_KEYS = List.of("title", "introNew", "introUpdate", "link", "declineHint");
+    static final List<String> DOCUMENT_KEYS = List.of("title", "introNew", "introUpdate", "introUpcoming", "link",
+            "declineHint");
     static final List<String> SHARED_KEYS = List.of("legalAcceptance.accept", "legalAcceptance.decline",
-            "legalAcceptance.privacyLink");
+            "legalAcceptance.later", "legalAcceptance.privacyLink");
 
     @ParameterizedTest
     @ValueSource(strings = {"en", "de"})
@@ -37,7 +38,7 @@ class ThemeResourcesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"introUpdate", "link"})
+    @ValueSource(strings = {"introUpdate", "introUpcoming", "link"})
     void dateParameterIsUsed(String key) throws IOException {
         for (String locale : List.of("en", "de")) {
             assertTrue(messages(locale).getProperty("legalAcceptance.terms." + key).contains("{0}"), locale + ": " + key);
@@ -45,7 +46,7 @@ class ThemeResourcesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"title", "introNew", "introUpdate", "link", "declineHint"})
+    @ValueSource(strings = {"title", "introNew", "introUpdate", "introUpcoming", "link", "declineHint"})
     void templateUsesThePerDocumentKeys(String key) throws IOException {
         try (InputStream in = resource("theme-resources/templates/legal-acceptance.ftl")) {
             String template = new String(in.readAllBytes(), StandardCharsets.UTF_8);
